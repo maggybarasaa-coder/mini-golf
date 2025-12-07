@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Mini Golf – HTML Game</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: radial-gradient(circle at top, #1f2937, #020617);
+      color: #f9fafb;
+    }
+
+    .wrapper {
+      width: 100%;
+      max-width: 900px;
+      padding: 16px;
+    }
+
+    .card {
+      background: rgba(15, 23, 42, 0.96);
+      border-radius: 18px;
+      padding: 16px;
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      box-shadow: 0 18px 40px rgba(0,0,0,0.5);
+    }
+
+    h1 {
+      margin: 0 0 4px;
+      font-size: 1.6rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: conic-gradient(from 180deg, #22c55e, #eab308, #3b82f6, #22c55e);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #020617;
+      font-weight: 700;
+      font-size: 0.9rem;
+    }
+
+    .subtitle {
+      font-size: 0.85rem;
+      color: #cbd5f5;
+      margin-bottom: 10px;
+    }
+
+    .top-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.9rem;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .badge {
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(34, 197, 94, 0.7);
+      background: rgba(21, 128, 61, 0.18);
+      font-size: 0.8rem;
+    }
+
+    .info {
+      font-size: 0.8rem;
+      color: #9ca3af;
+    }
+
+    canvas {
+      width: 100%;
+      max-width: 860px;
+      background: #166534;
+      border-radius: 14px;
+      border: 2px solid #064e3b;
+      display: block;
+      margin: 0 auto;
+      touch-action: none; /* better for mobile drag */
+    }
+
+    .bottom-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      margin-top: 8px;
+      color: #9ca3af;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    button {
+      border-radius: 999px;
+      padding: 6px 14px;
+      border: none;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: linear-gradient(135deg, #22c55e, #3b82f6);
+      color: #020617;
+      box-shadow: 0 8px 18px rgba(34, 197, 94, 0.35);
+      transition: transform 0.08s, box-shadow 0.08s, opacity 0.1s;
+    }
+
+    button:active {
+      transform: translateY(1px);
+      box-shadow: 0 4px 10px rgba(34, 197, 94, 0.3);
+    }
+
+    @media (max-width: 600px) {
+      .card {
+        padding: 12px;
+      }
+      h1 {
+        font-size: 1.3rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="card">
+      <h1>
+        <span class="dot">MG</span>
+        Mini Golf
+      </h1>
+      <div class="subtitle">
+        Click (or tap) the ball, drag backwards to aim, then release to shoot it into the hole.
+      </div>
+
+      <div class="top-row">
+        <div class="badge" id="stroke-label">Strokes: 0</div>
+        <div class="info" id="status-text">Aim: drag from the ball to set power.</div>
+      </div>
+
+      <!-- Fixed-size canvas for physics; CSS scales it -->
+      <canvas id="golf-canvas" width="860" height="480"></canvas>
+
+      <div class="bottom-row">
+        <div class="info">
+          Tip: Longer drag = stronger shot. Bounce off the walls!
+        </div>
+        <button id="reset-btn">🔁 Reset Hole</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("golf-canvas");
+    const ctx = canvas.getContext("2d");
+
+    const strokeLabel = document.getElementById("stroke-label");
+    const statusText = document.getElementById("status-text");
+    const resetBtn = document.getElementById("reset-btn");
+
+    const width = canvas.width;
+    const height = canvas.height;
+
+    const ballRadius = 10;
+    const holeRadius = 16;
+
+    let ball;
+    let hole;
+    let strokes = 0;
+    let isDragging = false;
+    let dragStart = { x: 0, y: 0 };
+    let dragCurrent = { x: 0, y: 0 };
+    let inHole = false;
+
+    const FRICTION = 0.985;
+    const MIN_SPEED = 0.15;
+    const MAX_POWER = 160; // max drag length for power scaling
+
+    function initLevel() {
+      // Start ball on left side
+      ball = {
+        x: width * 0.18,
+        y: height * 0.5,
+        vx: 0,
+        vy: 0
+      };
+
+      // Hole on right side
+      hole = {
+        x: width * 0.8,
+        y: height * 0.5
+      };
+
+      strokes = 0;
+      inHole = false;
+      strokeLabel.textContent = "Strokes: 0";
+      statusText.textContent = "Aim: drag from the ball to set power.";
+    }
+
+    function distance(x1, y1, x2, y2) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    function worldPosFromEvent(e) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      let clientX, clientY;
+
+      if (e.touches && e.touches.length > 0) {
+        clientX = e.touches[0].clientX;
+        clientY = e.touches[0].clientY;
+      } else if (e.changedTouches && e.changedTouches.length > 0) {
+        clientX = e.changedTouches[0].clientX;
+        clientY = e.changedTouches[0].clientY;
+      } else {
+        clientX = e.clientX;
+        clientY = e.clientY;
+      }
+
+      return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY
+      };
+    }
+
+    function canShoot() {
+      const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+      return !inHole && speed < MIN_SPEED;
+    }
+
+    function onPointerDown(e) {
+      e.preventDefault();
+      if (!canShoot()) return;
+
+      const pos = worldPosFromEvent(e);
+      const d = distance(pos.x, pos.y, ball.x, ball.y);
+      if (d <= ballRadius + 4) {
+        isDragging = true;
+        dragStart = { x: ball.x, y: ball.y };
+        dragCurrent = { x: pos.x, y: pos.y };
+      }
+    }
+
+    function onPointerMove(e) {
+      if (!isDragging) return;
+      e.preventDefault();
+      const pos = worldPosFromEvent(e);
+      dragCurrent = { x: pos.x, y: pos.y };
+    }
+
+    function onPointerUp(e) {
+      if (!isDragging) return;
+      e.preventDefault();
+      isDragging = false;
+
+      const pos = worldPosFromEvent(e);
+      dragCurrent = { x: pos.x, y: pos.y };
+
+      // Shot direction: from current pointer to ball (drag backwards)
+      let dx = dragStart.x - dragCurrent.x;
+      let dy = dragStart.y - dragCurrent.y;
+
+      let power = Math.sqrt(dx * dx + dy * dy);
+      if (power < 5) {
+        statusText.textContent = "Shot too small. Drag further for more power.";
+        return;
+      }
+
+      // Limit power
+      const max = MAX_POWER;
+      if (power > max) power = max;
+
+      // Normalize
+      const scale = power / max;
+      const speedMultiplier = 12; // bigger = faster
+      const speed = scale * speedMultiplier;
+
+      const len = Math.sqrt(dx * dx + dy * dy) || 1;
+      dx /= len;
+      dy /= len;
+
+      ball.vx = dx * speed;
+      ball.vy = dy * speed;
+
+      strokes++;
+      strokeLabel.textContent = "Strokes: " + strokes;
+      statusText.textContent = "Ball is moving...";
+    }
+
+    function physicsStep() {
+      if (inHole) return;
+
+      // Move ball
+      ball.x += ball.vx;
+      ball.y += ball.vy;
+
+      // Friction
+      ball.vx *= FRICTION;
+      ball.vy *= FRICTION;
+
+      // Stop if very slow
+      const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+      if (speed < MIN_SPEED) {
+        ball.vx = 0;
+        ball.vy = 0;
+        if (!inHole) {
+          statusText.textContent = "Ready: click & drag from the ball.";
+        }
+      }
+
+      // Wall collisions
+      if (ball.x < ballRadius) {
+        ball.x = ballRadius;
+        ball.vx = -ball.vx * 0.9;
+      }
+      if (ball.x > width - ballRadius) {
+        ball.x = width - ballRadius;
+        ball.vx = -ball.vx * 0.9;
+      }
+      if (ball.y < ballRadius) {
+        ball.y = ballRadius;
+        ball.vy = -ball.vy * 0.9;
+      }
+      if (ball.y > height - ballRadius) {
+        ball.y = height - ballRadius;
+        ball.vy = -ball.vy * 0.9;
+      }
+
+      // Check hole
+      const d = distance(ball.x, ball.y, hole.x, hole.y);
+      if (d < holeRadius - 2 && speed < 3) {
+        inHole = true;
+        ball.vx = 0;
+        ball.vy = 0;
+        statusText.textContent = "🏆 In the hole in " + strokes + " strokes! Press Reset to play again.";
+      }
+    }
+
+    function drawCourse() {
+      // Background grass already from canvas color.
+      // Draw borders (darker edges)
+      ctx.save();
+      ctx.strokeStyle = "#022c22";
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, width - 10, height - 10);
+      ctx.restore();
+
+      // Fairway stripe
+      ctx.save();
+      const gradient = ctx.createLinearGradient(0, 0, 0, height);
+      gradient.addColorStop(0, "#15803d");
+      gradient.addColorStop(1, "#16a34a");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(width * 0.1, height * 0.25, width * 0.8, height * 0.5);
+      ctx.restore();
+
+      // Simple obstacle (sand trap)
+      ctx.save();
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.ellipse(width * 0.5, height * 0.5, 60, 25, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Rough around edges
+      ctx.save();
+      ctx.strokeStyle = "#064e3b";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(width * 0.1, height * 0.25, width * 0.8, height * 0.5);
+      ctx.restore();
+    }
+
+    function drawHole() {
+      // Hole shadow
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(hole.x, hole.y, holeRadius, 0, Math.PI * 2);
+      const grad = ctx.createRadialGradient(
+        hole.x, hole.y, 2,
+        hole.x, hole.y, holeRadius
+      );
+      grad.addColorStop(0, "#000000");
+      grad.addColorStop(1, "#0f172a");
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.restore();
+
+      // Flag pole
+      ctx.save();
+      ctx.strokeStyle = "#e5e7eb";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(hole.x, hole.y - holeRadius);
+      ctx.lineTo(hole.x, hole.y - holeRadius - 60);
+      ctx.stroke();
+
+      // Flag
+      ctx.fillStyle = "#ef4444";
+      ctx.beginPath();
+      ctx.moveTo(hole.x, hole.y - holeRadius - 60);
+      ctx.lineTo(hole.x + 40, hole.y - holeRadius - 50);
+      ctx.lineTo(hole.x, hole.y - holeRadius - 40);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawBall() {
+      ctx.save();
+
+      // Ball shadow
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.beginPath();
+      ctx.ellipse(ball.x + 3, ball.y + 5, ballRadius, ballRadius * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ball
+      ctx.beginPath();
+      const grad = ctx.createRadialGradient(
+        ball.x - 4, ball.y - 4, 2,
+        ball.x, ball.y, ballRadius
+      );
+      grad.addColorStop(0, "#f9fafb");
+      grad.addColorStop(1, "#9ca3af");
+      ctx.fillStyle = grad;
+      ctx.arc(ball.x, ball.y, ballRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawAimGuide() {
+      if (!isDragging) return;
+
+      ctx.save();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.setLineDash([6, 4]);
+
+      // Line from ball to current drag point
+      ctx.beginPath();
+      ctx.moveTo(ball.x, ball.y);
+      ctx.lineTo(dragCurrent.x, dragCurrent.y);
+      ctx.stroke();
+
+      // Power indicator bar
+      let dx = dragStart.x - dragCurrent.x;
+      let dy = dragStart.y - dragCurrent.y;
+      let power = Math.sqrt(dx * dx + dy * dy);
+      if (power > MAX_POWER) power = MAX_POWER;
+
+      const powerRatio = power / MAX_POWER; // 0–1
+      const barWidth = 100;
+      const barHeight = 10;
+
+      const x = ball.x - barWidth / 2;
+      const y = ball.y + 30;
+
+      ctx.setLineDash([]);
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.8)";
+      ctx.strokeRect(x, y, barWidth, barHeight);
+
+      const grad = ctx.createLinearGradient(x, y, x + barWidth, y);
+      grad.addColorStop(0, "#22c55e");
+      grad.addColorStop(1, "#ef4444");
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, barWidth * powerRatio, barHeight);
+
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, width, height);
+      drawCourse();
+      drawHole();
+      drawBall();
+      drawAimGuide();
+    }
+
+    function loop() {
+      physicsStep();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    // Mouse
+    canvas.addEventListener("mousedown", onPointerDown);
+    canvas.addEventListener("mousemove", onPointerMove);
+    window.addEventListener("mouseup", onPointerUp);
+
+    // Touch
+    canvas.addEventListener("touchstart", onPointerDown, { passive: false });
+    canvas.addEventListener("touchmove", onPointerMove, { passive: false });
+    window.addEventListener("touchend", onPointerUp, { passive: false });
+
+    resetBtn.addEventListener("click", () => {
+      initLevel();
+    });
+
+    // Start game
+    initLevel();
+    loop();
+  </script>
+</body>
+</html>
